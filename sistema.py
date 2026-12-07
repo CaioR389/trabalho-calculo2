@@ -415,9 +415,6 @@ def determinar_plano_tangente(equacao, ponto):
         Z_f = preparar_superficie(funcao_np(X, Y))
         Z_tan = preparar_superficie(plano_np(X, Y))
 
-    if np.isnan(Z_f).any():
-        info += "\n\n> Trechos da superfície sem valores reais e finitos foram omitidos do gráfico."
-
     # 7. Desenha o gráfico
     fig = plt.figure(figsize=(11, 8))
 
