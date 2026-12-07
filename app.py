@@ -2,7 +2,7 @@ import streamlit as st
 import sistema
 
 def main():
-    st.title("Visualização de cálculo multivariável e plano tangente")
+    st.title("Cálculo multivariável e visualização do plano tangente")
 
     try:
         margem_x, margem_y = st.text_input("Digite as margens, separadas por vírgula").split(",")
