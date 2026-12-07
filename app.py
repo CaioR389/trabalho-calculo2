@@ -20,9 +20,15 @@ def main():
     ponto = st.text_input("Digite um ponto (ex: \"(1,1)\")")
 
     if st.button("Exibir plano tangente"):
-        plt, info = sistema.determinar_plano_tangente(equacao_plano.strip(), ponto)
-        st.write(info)
-        st.pyplot(plt)
+        try:
+            plt, info = sistema.determinar_plano_tangente(equacao_plano.strip(), ponto)
+        except ValueError as erro:
+            st.error(str(erro))
+            if isinstance(erro, sistema.ErroDeDominio):
+                st.info(erro.dominios)
+        else:
+            st.write(info)
+            st.pyplot(plt)
 
 if __name__ == "__main__":
     main()

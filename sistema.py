@@ -24,6 +24,111 @@ def interpretar_funcao(texto):
     )
     return parse_expr(texto_limpo, transformations=transformacoes)
 
+class ErroDeDominio(ValueError):
+    def __init__(self, mensagem, dominios):
+        super().__init__(mensagem)
+        self.dominios = dominios
+
+def descrever_dominio_real(expr, variaveis):
+    # shortcut: covers logs, rational powers and common trig restrictions; add rules for other restricted functions when needed.
+    reais = {v: sp.Symbol(str(v), real=True) for v in variaveis}
+    expr = expr.xreplace(reais)
+    condicoes = []
+    funcoes_conhecidas = {
+        sp.log, sp.sin, sp.cos, sp.tan, sp.cot, sp.sec, sp.csc,
+        sp.asin, sp.acos, sp.atan, sp.sinh, sp.cosh, sp.tanh,
+        sp.coth, sp.sech, sp.csch, sp.asinh, sp.acosh, sp.atanh,
+        sp.acoth, sp.asec, sp.acsc, sp.exp, sp.Abs, sp.sign,
+        sp.floor, sp.ceiling,
+    }
+    funcoes_desconhecidas = set()
+
+    for node in sp.preorder_traversal(expr):
+        if node.func is sp.log:
+            condicoes.append(sp.Gt(node.args[0], 0))
+            if len(node.args) > 1:
+                condicoes.extend((sp.Gt(node.args[1], 0), sp.Ne(node.args[1], 1)))
+        elif node.func is sp.Pow and node.exp.is_Rational:
+            p, q = node.exp.p, node.exp.q
+            if q % 2 == 0:
+                condicoes.append(sp.Gt(node.base, 0) if p < 0 else sp.Ge(node.base, 0))
+            elif p < 0:
+                condicoes.append(sp.Ne(node.base, 0))
+        elif node.func in (sp.asin, sp.acos):
+            condicoes.extend((sp.Ge(node.args[0], -1), sp.Le(node.args[0], 1)))
+        elif node.func is sp.acosh:
+            condicoes.append(sp.Ge(node.args[0], 1))
+        elif node.func is sp.atanh:
+            condicoes.extend((sp.Gt(node.args[0], -1), sp.Lt(node.args[0], 1)))
+        elif node.func is sp.acoth:
+            condicoes.append(sp.Or(sp.Lt(node.args[0], -1), sp.Gt(node.args[0], 1)))
+        elif node.func in (sp.asec, sp.acsc):
+            condicoes.append(sp.Or(sp.Le(node.args[0], -1), sp.Ge(node.args[0], 1)))
+        elif node.func in (sp.tan, sp.sec):
+            condicoes.append(sp.Ne(sp.cos(node.args[0]), 0))
+        elif node.func in (sp.cot, sp.csc):
+            condicoes.append(sp.Ne(sp.sin(node.args[0]), 0))
+        elif node.func in (sp.coth, sp.csch):
+            condicoes.append(sp.Ne(sp.sinh(node.args[0]), 0))
+
+        if node.is_Function and node.func not in funcoes_conhecidas:
+            funcoes_desconhecidas.add(node.func)
+
+    condicoes = list(dict.fromkeys(sp.simplify(c) for c in condicoes))
+    if sp.S.false in condicoes:
+        return "A função não tem domínio real."
+    condicoes = [c for c in condicoes if c is not sp.S.true]
+
+    por_variavel = {reais[v]: [] for v in variaveis}
+    conjuntas = []
+    for condicao in condicoes:
+        simbolos = condicao.free_symbols.intersection(por_variavel)
+        if len(simbolos) == 1:
+            por_variavel[next(iter(simbolos))].append(condicao)
+        elif len(simbolos) > 1:
+            conjuntas.append(condicao)
+
+    simbolos_conjuntos = set().union(*(c.free_symbols for c in conjuntas)) if conjuntas else set()
+    simbolos_desconhecidos = set().union(*(
+        node.free_symbols
+        for node in sp.preorder_traversal(expr)
+        if node.is_Function and node.func in funcoes_desconhecidas
+    )) if funcoes_desconhecidas else set()
+
+    linhas = ["Domínio real da função:"]
+    for variavel in variaveis:
+        simbolo = reais[variavel]
+        if por_variavel[simbolo]:
+            try:
+                restricao = sp.reduce_inequalities(por_variavel[simbolo], simbolo)
+                linhas.append(f"- `{sp.pretty(restricao)}`")
+            except Exception:
+                restricao = sp.pretty(sp.And(*por_variavel[simbolo]))
+                linhas.append(f"- Restrição de `{variavel}`: `{restricao}`")
+        elif simbolo in simbolos_conjuntos:
+            continue
+        elif simbolo in simbolos_desconhecidos:
+            linhas.append(f"- Domínio de `{variavel}` não determinado automaticamente")
+        else:
+            linhas.append(f"- `{variavel} ∈ ℝ`")
+
+    for condicao in conjuntas:
+        descricao = sp.pretty(condicao)
+        for simbolo in reversed(list(reais.values())):
+            try:
+                descricao = sp.pretty(
+                    sp.solve_univariate_inequality(condicao, simbolo, relational=True)
+                )
+                break
+            except Exception:
+                pass
+        linhas.append(f"- Condição conjunta: `{descricao}`")
+
+    if funcoes_desconhecidas:
+        nomes = ", ".join(sorted(f.__name__ for f in funcoes_desconhecidas))
+        linhas.append(f"Não foi possível determinar completamente o domínio de: {nomes}.")
+    return "\n\n".join(linhas)
+
 def avaliar_na_malha(expr, v1, v2, extras, X, Y):
     """Converte a expressão simbólica do SymPy para matriz numérica do NumPy."""
     expr_2d = expr.subs(extras)
@@ -190,18 +295,23 @@ def determinar_plano_tangente(equacao, ponto):
     # 2. Interpreta as coordenadas do ponto
     if isinstance(ponto, str):
         coordenadas = ponto.strip().strip("()").split(",")
-        coordenadas = [float(c.strip()) for c in coordenadas]
     else:
-        coordenadas = [float(c) for c in ponto]
+        coordenadas = ponto
 
     if len(coordenadas) != 2:
         raise ValueError("Informe duas coordenadas: (x, y).")
 
-    a, b = coordenadas
+    try:
+        a_exato, b_exato = [sp.Rational(str(c).strip()) for c in coordenadas]
+        a, b = float(a_exato), float(b_exato)
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError):
+        raise ValueError("Informe duas coordenadas reais e finitas.") from None
+    if not np.isfinite([a, b]).all():
+        raise ValueError("Informe duas coordenadas reais e finitas.")
 
     coordenadas_ponto = {
-        v1: a,
-        v2: b
+        v1: a_exato,
+        v2: b_exato
     }
 
     # 3. Calcula as derivadas parciais
@@ -219,54 +329,50 @@ def determinar_plano_tangente(equacao, ponto):
     fx0 = df_v1.subs(coordenadas_ponto)
     fy0 = df_v2.subs(coordenadas_ponto)
 
-    # Verifica se os valores são finitos
+    # O plano tangente real só existe se a função e as derivadas forem reais e finitas.
     valores = [z0, fx0, fy0]
 
-    if any(valor.is_finite is False for valor in valores):
-        raise ValueError("A função ou suas derivadas não são finitas no ponto.")
+    try:
+        z0_num, fx0_num, fy0_num = map(float, valores)
+    except (TypeError, ValueError, OverflowError):
+        valores_reais_e_finitos = False
+    else:
+        valores_reais_e_finitos = np.isfinite([z0_num, fx0_num, fy0_num]).all()
 
-    z0 = float(z0)
-    fx0 = float(fx0)
-    fy0 = float(fy0)
+    if not valores_reais_e_finitos:
+        raise ErroDeDominio(
+            "A função ou suas derivadas não têm valores reais e finitos no ponto; "
+            "não é possível calcular um plano tangente real.",
+            descrever_dominio_real(f_expr, vars_list),
+        )
 
     # 5. Determina a equação do plano tangente
     plano = (
         z0
-        + fx0 * (v1 - a)
-        + fy0 * (v2 - b)
+        + fx0 * (v1 - a_exato)
+        + fy0 * (v2 - b_exato)
     )
 
+    reta_v1 = sp.expand(z0 + fx0 * (v1 - a_exato))
+    reta_v2 = sp.expand(z0 + fy0 * (v2 - b_exato))
     plano = sp.expand(plano)
 
     info = f"""
     Função original: f({str_vars}) = {f_expr}\n
-    Ponto escolhido: ({a}, {b}, {z0})\n
+    Ponto escolhido: ({a_exato}, {b_exato}, {z0})\n
     Derivada parcial ∂f/∂{v1}: {df_v1}\n
     Derivada parcial ∂f/∂{v2}: {df_v2}\n
+    Reta tangente na direção de {v1}: {v2} = {b_exato}, z = {reta_v1}\n
+    Reta tangente na direção de {v2}: {v1} = {a_exato}, z = {reta_v2}\n
     Plano tangente: z = {plano}
     """
 
     # 6. Cria a malha 3D
     # Define uma margem ao redor do ponto
-    margem = 2.5
+    margem = 5
 
-    # Calcula os limites dinamicamente
-    x_min = min(-2.5, a - margem)
-    x_max = max(2.5, a + margem)
-
-    y_min = min(-2.5, b - margem)
-    y_max = max(2.5, b + margem)
-
-    if x_max > abs(x_min):
-        x_min = -x_max
-    else:
-        if x_min < 0:
-            x_max = -x_min
-    if y_max > abs(y_min):
-        y_min = -y_max
-    else:
-        if y_min < 0:
-            y_max = -y_min
+    x_min, x_max = a - margem, a + margem
+    y_min, y_max = b - margem, b + margem
 
     # Cria os eixos
     x = np.linspace(x_min, x_max, 100)
@@ -283,13 +389,21 @@ def determinar_plano_tangente(equacao, ponto):
         (v1, v2), plano, modules='numpy'
     )
 
-    # Calcula as superfícies
-    Z_f = np.asarray(funcao_np(X, Y))
-    Z_tan = np.asarray(plano_np(X, Y))
+    def preparar_superficie(valores):
+        valores = np.broadcast_to(np.asarray(valores), X.shape)
+        if np.iscomplexobj(valores):
+            valores = np.where(np.isclose(valores.imag, 0), valores.real, np.nan)
+        valores = np.array(valores, dtype=float, copy=True)
+        valores[~np.isfinite(valores)] = np.nan
+        return valores
 
-    # Garante que ambas sejam matrizes compatíveis com X e Y
-    Z_f = np.broadcast_to(Z_f, X.shape)
-    Z_tan = np.broadcast_to(Z_tan, X.shape)
+    # Valores fora do domínio real ficam como lacunas na superfície.
+    with np.errstate(all='ignore'):
+        Z_f = preparar_superficie(funcao_np(X, Y))
+        Z_tan = preparar_superficie(plano_np(X, Y))
+
+    if np.isnan(Z_f).any():
+        info += "\nTrechos da superfície sem valores reais e finitos foram omitidos do gráfico.\n"
 
     # 7. Desenha o gráfico
     fig = plt.figure(figsize=(11, 8))
@@ -320,7 +434,7 @@ def determinar_plano_tangente(equacao, ponto):
 
     # Ponto de tangência
     ax.scatter(
-        a, b, z0,
+        a, b, z0_num,
         color='red',
         s=80,
         edgecolor='black'
@@ -344,8 +458,10 @@ def determinar_plano_tangente(equacao, ponto):
     ax.set_xlabel(str(v1))
     ax.set_ylabel(str(v2))
     ax.set_zlabel("Z")
+    ax.set_xlim(x_min, x_max)
+    ax.set_ylim(y_min, y_max)
 
-    ax.set_title(f"Plano tangente no ponto ({a}, {b})")
+    ax.set_title(f"Plano tangente no ponto ({a_exato}, {b_exato})")
 
     ax.view_init(elev=25, azim=-55)
 
