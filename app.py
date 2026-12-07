@@ -13,7 +13,7 @@ def main():
 
     if st.button("Exibir gráficos"):
         plt, info = sistema.executar_mini_geogebra(equacao.strip(), int(margem_x), int(margem_y))
-        st.write(info)
+        st.markdown(info)
         st.pyplot(plt)
 
     equacao_plano = st.text_input("Digite a equação para avaliar o plano tangente")
@@ -27,7 +27,7 @@ def main():
             if isinstance(erro, sistema.ErroDeDominio):
                 st.info(erro.dominios)
         else:
-            st.write(info)
+            st.markdown(info)
             st.pyplot(plt)
 
 if __name__ == "__main__":

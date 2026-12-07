@@ -95,34 +95,34 @@ def descrever_dominio_real(expr, variaveis):
         if node.is_Function and node.func in funcoes_desconhecidas
     )) if funcoes_desconhecidas else set()
 
-    linhas = ["Domínio real da função:"]
+    linhas = ["**Domínio real da função:**"]
     for variavel in variaveis:
         simbolo = reais[variavel]
         if por_variavel[simbolo]:
             try:
                 restricao = sp.reduce_inequalities(por_variavel[simbolo], simbolo)
-                linhas.append(f"- `{sp.pretty(restricao)}`")
+                linhas.append(f"- ${sp.latex(restricao)}$")
             except Exception:
-                restricao = sp.pretty(sp.And(*por_variavel[simbolo]))
-                linhas.append(f"- Restrição de `{variavel}`: `{restricao}`")
+                restricao = sp.And(*por_variavel[simbolo])
+                linhas.append(f"- Restrição de `{variavel}`: ${sp.latex(restricao)}$")
         elif simbolo in simbolos_conjuntos:
             continue
         elif simbolo in simbolos_desconhecidos:
             linhas.append(f"- Domínio de `{variavel}` não determinado automaticamente")
         else:
-            linhas.append(f"- `{variavel} ∈ ℝ`")
+            linhas.append(rf"- ${sp.latex(simbolo)} \in \mathbb{{R}}$")
 
     for condicao in conjuntas:
-        descricao = sp.pretty(condicao)
+        descricao = condicao
         for simbolo in reversed(list(reais.values())):
             try:
-                descricao = sp.pretty(
-                    sp.solve_univariate_inequality(condicao, simbolo, relational=True)
+                descricao = sp.solve_univariate_inequality(
+                    condicao, simbolo, relational=True
                 )
                 break
             except Exception:
                 pass
-        linhas.append(f"- Condição conjunta: `{descricao}`")
+        linhas.append(f"- Condição conjunta: ${sp.latex(descricao)}$")
 
     if funcoes_desconhecidas:
         nomes = ", ".join(sorted(f.__name__ for f in funcoes_desconhecidas))
@@ -166,15 +166,21 @@ def executar_mini_geogebra(equacao, margem_x, margem_y):
         int_expr = sp.integrate(int_expr, v)
 
     str_vars = ", ".join(map(str, vars_list))
-    str_difs = " ".join([f"d{v}" for v in vars_list])
-
-    info = f"""
-Variáveis identificadas ({len(vars_list)}): {str_vars}\n
-Função original : f({str_vars}) = {f_expr}\n
-Integral múltipla: ∫...∫ f {str_difs} = {int_expr} + C\n
-"""
+    latex_vars = ", ".join(sp.latex(v) for v in vars_list)
+    diferenciais = r"\,".join(rf"\mathrm{{d}}{sp.latex(v)}" for v in vars_list)
+    info = [
+        f"**Variáveis identificadas ({len(vars_list)}):** {str_vars}",
+        "**Função original:**",
+        f"$$f({latex_vars}) = {sp.latex(f_expr)}$$",
+        "**Integral múltipla:**",
+        f"$$\\int\\cdots\\int f\\,{diferenciais} = {sp.latex(int_expr)} + C$$",
+    ]
     for v, d_expr in derivadas.items():
-        info += f"Derivada parcial: ∂f/∂{v} = {d_expr}\n\n"
+        info.extend((
+            f"**Derivada parcial em relação a {v}:**",
+            rf"$$\frac{{\partial f}}{{\partial {sp.latex(v)}}} = {sp.latex(d_expr)}$$",
+        ))
+    info = "\n\n".join(info)
 
     # 3. Prepara a malha 3D (projeta nas 2 primeiras variáveis e fixa extras em 1)
     v1, v2 = vars_list[0], vars_list[1]
@@ -196,7 +202,7 @@ Integral múltipla: ∫...∫ f {str_difs} = {int_expr} + C\n
     fig = plt.figure(figsize=(16, 10))
 
     fig.suptitle(
-        f"Análise 3D para f({str_vars}) = {f_expr}",
+        rf"Análise 3D para $f({latex_vars}) = {sp.latex(f_expr)}$",
         fontsize=13,
         fontweight="bold"
     )
@@ -244,7 +250,7 @@ Integral múltipla: ∫...∫ f {str_difs} = {int_expr} + C\n
         edgecolor='none'
     )
 
-    ax3.set_title(f"3. Derivada Parcial ∂f/∂{v1}")
+    ax3.set_title(rf"3. Derivada parcial $\frac{{\partial f}}{{\partial {sp.latex(v1)}}}$")
     ax3.set_xlabel(str(v1))
     ax3.set_ylabel(str(v2))
     ax3.set_zlabel("Derivada")
@@ -260,7 +266,7 @@ Integral múltipla: ∫...∫ f {str_difs} = {int_expr} + C\n
         edgecolor='none'
     )
 
-    ax4.set_title(f"4. Derivada Parcial ∂f/∂{v2}")
+    ax4.set_title(rf"4. Derivada parcial $\frac{{\partial f}}{{\partial {sp.latex(v2)}}}$")
     ax4.set_xlabel(str(v1))
     ax4.set_ylabel(str(v2))
     ax4.set_zlabel("Derivada")
@@ -357,15 +363,22 @@ def determinar_plano_tangente(equacao, ponto):
     reta_v2 = sp.expand(z0 + fy0 * (v2 - b_exato))
     plano = sp.expand(plano)
 
-    info = f"""
-    Função original: f({str_vars}) = {f_expr}\n
-    Ponto escolhido: ({a_exato}, {b_exato}, {z0})\n
-    Derivada parcial ∂f/∂{v1}: {df_v1}\n
-    Derivada parcial ∂f/∂{v2}: {df_v2}\n
-    Reta tangente na direção de {v1}: {v2} = {b_exato}, z = {reta_v1}\n
-    Reta tangente na direção de {v2}: {v1} = {a_exato}, z = {reta_v2}\n
-    Plano tangente: z = {plano}
-    """
+    latex_vars = ", ".join(sp.latex(v) for v in vars_list)
+    info = "\n\n".join((
+        "**Função original:**",
+        f"$$f({latex_vars}) = {sp.latex(f_expr)}$$",
+        "**Ponto escolhido:**",
+        f"$$({sp.latex(a_exato)}, {sp.latex(b_exato)}, {sp.latex(z0)})$$",
+        "**Derivadas parciais:**",
+        rf"$$\frac{{\partial f}}{{\partial {sp.latex(v1)}}} = {sp.latex(df_v1)}$$",
+        rf"$$\frac{{\partial f}}{{\partial {sp.latex(v2)}}} = {sp.latex(df_v2)}$$",
+        f"**Reta tangente na direção de {v1}:**",
+        rf"$${sp.latex(v2)} = {sp.latex(b_exato)},\quad z = {sp.latex(reta_v1)}$$",
+        f"**Reta tangente na direção de {v2}:**",
+        rf"$${sp.latex(v1)} = {sp.latex(a_exato)},\quad z = {sp.latex(reta_v2)}$$",
+        "**Plano tangente:**",
+        f"$$z = {sp.latex(plano)}$$",
+    ))
 
     # 6. Cria a malha 3D
     # Define uma margem ao redor do ponto
@@ -403,13 +416,13 @@ def determinar_plano_tangente(equacao, ponto):
         Z_tan = preparar_superficie(plano_np(X, Y))
 
     if np.isnan(Z_f).any():
-        info += "\nTrechos da superfície sem valores reais e finitos foram omitidos do gráfico.\n"
+        info += "\n\n> Trechos da superfície sem valores reais e finitos foram omitidos do gráfico."
 
     # 7. Desenha o gráfico
     fig = plt.figure(figsize=(11, 8))
 
     fig.suptitle(
-        f"Plano tangente de f({str_vars}) = {f_expr}",
+        rf"Plano tangente de $f({latex_vars}) = {sp.latex(f_expr)}$",
         fontsize=13,
         fontweight="bold"
     )
@@ -461,7 +474,9 @@ def determinar_plano_tangente(equacao, ponto):
     ax.set_xlim(x_min, x_max)
     ax.set_ylim(y_min, y_max)
 
-    ax.set_title(f"Plano tangente no ponto ({a_exato}, {b_exato})")
+    ax.set_title(
+        rf"Plano tangente no ponto $({sp.latex(a_exato)}, {sp.latex(b_exato)})$"
+    )
 
     ax.view_init(elev=25, azim=-55)
 
