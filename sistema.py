@@ -63,13 +63,13 @@ def executar_mini_geogebra(equacao, margem_x, margem_y):
     str_vars = ", ".join(map(str, vars_list))
     str_difs = " ".join([f"d{v}" for v in vars_list])
 
-    print("\n" + "-" * 60)
-    print(f"Variáveis identificadas ({len(vars_list)}): {str_vars}")
-    print(f"Função original : f({str_vars}) = {f_expr}")
+    info = f"""
+Variáveis identificadas ({len(vars_list)}): {str_vars}\n
+Função original : f({str_vars}) = {f_expr}\n
+Integral múltipla: ∫...∫ f {str_difs} = {int_expr} + C\n
+"""
     for v, d_expr in derivadas.items():
-        print(f"Derivada parcial: ∂f/∂{v} = {d_expr}")
-    print(f"Integral múltipla: ∫...∫ f {str_difs} = {int_expr} + C")
-    print("-" * 60)
+        info += f"Derivada parcial: ∂f/∂{v} = {d_expr}\n\n"
 
     # 3. Prepara a malha 3D (projeta nas 2 primeiras variáveis e fixa extras em 1)
     v1, v2 = vars_list[0], vars_list[1]
@@ -87,61 +87,82 @@ def executar_mini_geogebra(equacao, margem_x, margem_y):
     Z_dv1 = avaliar_na_malha(derivadas[v1], v1, v2, extras, X, Y)
     Z_dv2 = avaliar_na_malha(derivadas[v2], v1, v2, extras, X, Y)
 
-    # 4. Quebra em 2 funções não-integráveis (Oscilação densa de Dirichlet)
-    # D(x,y) salta densamente entre 0 e 1 em toda a malha
-    D = ((np.sin(997 * X) > 0) ^ (np.sin(991 * Y) > 0)).astype(float)
-    G = Z_f + D      # Função 1: Não-integrável à Riemann
-    H = -D           # Função 2: Não-integrável à Riemann
-    SOMA = G + H     # O caos se anula: g + h = f (Integrável!)
+    # 5. Gera a tela com os gráficos 3D separados
+    fig = plt.figure(figsize=(16, 10))
 
-    # 5. Gera a tela com os 4 gráficos 3D
-    fig = plt.figure(figsize=(15, 9.5))
-    fig.suptitle(f"Análise 3D para f({str_vars}) = {f_expr}", fontsize=13, fontweight="bold")
+    fig.suptitle(
+        f"Análise 3D para f({str_vars}) = {f_expr}",
+        fontsize=13,
+        fontweight="bold"
+    )
 
-    # Gráfico 1: Superfície da Função Original + Malha da Integral
+    # Gráfico 1: Superfície da Função Original
     ax1 = fig.add_subplot(2, 2, 1, projection='3d')
-    ax1.plot_surface(X, Y, Z_f, cmap='viridis', alpha=0.82, edgecolor='none')
-    ax1.plot_wireframe(X, Y, Z_int, color='black', alpha=0.4, rstride=6, cstride=6)
-    ax1.set_title("1. Superfície da Função + Malha da Integral")
-    ax1.legend(handles=[
-        Patch(facecolor='mediumseagreen', label=f'f({v1},{v2})'),
-        Patch(facecolor='black', label='Malha da Integral')
-    ], loc='upper right', fontsize=8)
 
-    # Gráfico 2: Derivadas Parciais
+    ax1.plot_surface(
+        X, Y, Z_f,
+        cmap='viridis',
+        alpha=0.85,
+        edgecolor='none'
+    )
+
+    ax1.set_title("1. Superfície da Função Original")
+    ax1.set_xlabel(str(v1))
+    ax1.set_ylabel(str(v2))
+    ax1.set_zlabel("f(x,y)")
+
+
+    # Gráfico 2: Malha da Integral Múltipla
     ax2 = fig.add_subplot(2, 2, 2, projection='3d')
-    ax2.plot_surface(X, Y, Z_dv1, cmap='coolwarm', alpha=0.78, edgecolor='none')
-    ax2.plot_wireframe(X, Y, Z_dv2, color='darkgreen', alpha=0.5, rstride=6, cstride=6)
-    ax2.set_title(f"2. Derivadas Parciais (∂f/∂{v1} e ∂f/∂{v2})")
-    ax2.legend(handles=[
-        Patch(facecolor='salmon', label=f'Superfície ∂f/∂{v1}'),
-        Patch(facecolor='darkgreen', label=f'Malha ∂f/∂{v2}')
-    ], loc='upper right', fontsize=8)
 
-    # Gráfico 3: Decomposição nas 2 Funções Não-Integráveis (Dirichlet)
+    ax2.plot_wireframe(
+        X, Y, Z_int,
+        color='black',
+        alpha=0.75,
+        rstride=3,
+        cstride=3
+    )
+
+    ax2.set_title("2. Malha da Integral Múltipla")
+    ax2.set_xlabel(str(v1))
+    ax2.set_ylabel(str(v2))
+    ax2.set_zlabel("Integral")
+
+
+    # Gráfico 3: Derivada Parcial em relação a v1
     ax3 = fig.add_subplot(2, 2, 3, projection='3d')
-    ax3.scatter(X[::2, ::2], Y[::2, ::2], G[::2, ::2],
-                s=1.8, color='darkorange', alpha=0.75, label='g = f + D (Não-integrável)')
-    ax3.scatter(X[::2, ::2], Y[::2, ::2], H[::2, ::2],
-                s=1.8, color='purple', alpha=0.75, label='h = -D (Não-integrável)')
-    ax3.set_title("3. Quebra em 2 Funções Não-Integráveis (Dirichlet)")
-    ax3.legend(loc='upper right', fontsize=8)
 
-    # Gráfico 4: Soma das Não-Integráveis Restaurando a Original
+    ax3.plot_surface(
+        X, Y, Z_dv1,
+        cmap='coolwarm',
+        alpha=0.85,
+        edgecolor='none'
+    )
+
+    ax3.set_title(f"3. Derivada Parcial ∂f/∂{v1}")
+    ax3.set_xlabel(str(v1))
+    ax3.set_ylabel(str(v2))
+    ax3.set_zlabel("Derivada")
+
+
+    # Gráfico 4: Derivada Parcial em relação a v2
     ax4 = fig.add_subplot(2, 2, 4, projection='3d')
-    ax4.plot_surface(X, Y, SOMA, cmap='viridis', alpha=0.88, edgecolor='none')
-    ax4.set_title("4. Soma (g + h = f): Caos Anulado / Integrável Restaurada")
-    ax4.legend(handles=[
-        Patch(facecolor='mediumseagreen', label='g + h = f (Contínua/Integrável)')
-    ], loc='upper right', fontsize=8)
 
-    for ax in (ax1, ax2, ax3, ax4):
-        ax.set_xlabel(str(v1))
-        ax.set_ylabel(str(v2))
-        ax.set_zlabel("Z")
+    ax4.plot_surface(
+        X, Y, Z_dv2,
+        cmap='plasma',
+        alpha=0.85,
+        edgecolor='none'
+    )
+
+    ax4.set_title(f"4. Derivada Parcial ∂f/∂{v2}")
+    ax4.set_xlabel(str(v1))
+    ax4.set_ylabel(str(v2))
+    ax4.set_zlabel("Derivada")
+
 
     plt.tight_layout()
-    return plt
+    return plt, info
 
 def determinar_plano_tangente(equacao, ponto):
 
@@ -217,13 +238,13 @@ def determinar_plano_tangente(equacao, ponto):
 
     plano = sp.expand(plano)
 
-    print("\n" + "-" * 60)
-    print(f"Função original: f({str_vars}) = {f_expr}")
-    print(f"Ponto escolhido: ({a}, {b}, {z0})")
-    print(f"Derivada parcial ∂f/∂{v1}: {df_v1}")
-    print(f"Derivada parcial ∂f/∂{v2}: {df_v2}")
-    print(f"Plano tangente: z = {plano}")
-    print("-" * 60)
+    info = f"""
+    Função original: f({str_vars}) = {f_expr}\n
+    Ponto escolhido: ({a}, {b}, {z0})\n
+    Derivada parcial ∂f/∂{v1}: {df_v1}\n
+    Derivada parcial ∂f/∂{v2}: {df_v2}\n
+    Plano tangente: z = {plano}
+    """
 
     # 6. Cria a malha 3D
     # Define uma margem ao redor do ponto
@@ -330,4 +351,4 @@ def determinar_plano_tangente(equacao, ponto):
 
     plt.tight_layout()
 
-    return fig
+    return fig, info
